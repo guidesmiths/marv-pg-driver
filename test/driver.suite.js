@@ -1,8 +1,9 @@
 const { Suite, Test } = require('zunit');
-const { strictEqual: eq, match } = require('node:assert');
+const { strictEqual: eq, deepStrictEqual: deq, match } = require('node:assert');
 const marv = require('marv');
 const path = require('node:path');
 const pg = require('pg');
+const driver = require('..');
 const fs = require('node:fs');
 const async = require('async');
 
@@ -64,10 +65,75 @@ const shouldEnsureNamespaceColumn = new Test('should ensure namespace column', (
   });
 });
 
+const shouldEndConnectedClients = new Test(
+  'should end connected clients when a later client fails to connect',
+  (_t, done) => {
+    const stub = stubPg({ connect: [null, null, new Error('too many connections')] });
+    driver({ pg: stub }).connect((err) => {
+      eq(err.message, 'too many connections');
+      deq(stub.ended, [0, 1]);
+      done();
+    });
+  }
+);
+
+const shouldReportConnectError = new Test(
+  'should report the connect error when ending a client also fails',
+  (_t, done) => {
+    const stub = stubPg({
+      connect: [null, null, new Error('too many connections')],
+      end: [new Error('end failed')],
+    });
+    driver({ pg: stub }).connect((err) => {
+      eq(err.message, 'too many connections');
+      deq(stub.ended, [0, 1]);
+      done();
+    });
+  }
+);
+
+const shouldEndAllClients = new Test('should end all clients on disconnect and report the first error', (_t, done) => {
+  const stub = stubPg({ end: [new Error('first'), new Error('second')] });
+  const instance = driver({ pg: stub });
+  instance.connect((err) => {
+    if (err) throw err;
+    instance.disconnect((err) => {
+      eq(err.message, 'first');
+      deq(stub.ended, [0, 1, 2]);
+      done();
+    });
+  });
+});
+
+// Clients are numbered in the order they are created. The connect and end options hold the error for each, if any.
+function stubPg({ connect = [], end = [] }) {
+  const ended = [];
+  let count = 0;
+  class Client {
+    id = count++;
+    connectionParameters = {};
+
+    connect(cb) {
+      setImmediate(cb, connect[this.id]);
+    }
+
+    end(cb) {
+      ended.push(this.id);
+      setImmediate(cb, end[this.id]);
+    }
+  }
+  return { Client, ended };
+}
+
 function load(t, location) {
   return fs
     .readFileSync(path.join.apply(null, [__dirname].concat(location)), 'utf-8')
     .replace(/migrations/g, t.locals.get('config').table);
 }
 
-module.exports = new Suite('Driver Tests').add(shouldRunMigration).add(shouldEnsureNamespaceColumn);
+module.exports = new Suite('Driver Tests')
+  .add(shouldRunMigration)
+  .add(shouldEnsureNamespaceColumn)
+  .add(shouldEndConnectedClients)
+  .add(shouldReportConnectError)
+  .add(shouldEndAllClients);

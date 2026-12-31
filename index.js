@@ -33,22 +33,35 @@ module.exports = (options) => {
     userClient = new pg.Client(config.connection);
     debug('Connecting to %s', getLoggableUrl());
 
-    async.series(
-      [
-        lockClient.connect.bind(lockClient),
-        migrationClient.connect.bind(migrationClient),
-        userClient.connect.bind(userClient),
-      ],
-      guard(cb)
+    const connected = [];
+    async.eachSeries(
+      [lockClient, migrationClient, userClient],
+      (client, cb) => {
+        client.connect((err) => {
+          if (err) return cb(err);
+          connected.push(client);
+          cb();
+        });
+      },
+      (err) => {
+        if (!err) return cb();
+        debug('Failed to connect - ending %d connected clients', connected.length);
+        endClients(connected, () => cb(err));
+      }
     );
   }
 
   function disconnect(cb) {
     debug('Disconnecting from %s', getLoggableUrl());
-    async.series(
-      [lockClient.end.bind(lockClient), migrationClient.end.bind(migrationClient), userClient.end.bind(userClient)],
-      guard(cb)
-    );
+    endClients([lockClient, migrationClient, userClient], cb);
+  }
+
+  // Attempts to end every client, even if ending one fails, then reports the first error
+  function endClients(clients, cb) {
+    const tasks = clients.map((client) => client.end.bind(client));
+    async.series(async.reflectAll(tasks), (_, results) => {
+      cb(results.find((result) => result.error)?.error);
+    });
   }
 
   function dropMigrations(cb) {
