@@ -1,9 +1,10 @@
 # Change Log
 
-## Unreleased
+## 6.0.1
 
 - Close the clients which did connect when a later one fails, so that the process can exit (#32)
 - Attempt to close every client on disconnect, even if closing one of them fails
+- Stage npm releases using trusted publishing
 
 ## 6.0.0
 
