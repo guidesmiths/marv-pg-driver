@@ -1,5 +1,9 @@
 # Change Log
 
+## 6.0.2
+
+- Use the ISO date style on every connection, so that a database or role whose default DateStyle is not ISO no longer fails the second run with 'Migration 1 from namespace: default was skipped'. Only output changes - migration scripts still read dates in the field order of the session
+
 ## 6.0.1
 
 - Close the clients which did connect when a later one fails, so that the process can exit (#32)

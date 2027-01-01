@@ -105,8 +105,41 @@ const shouldEndAllClients = new Test('should end all clients on disconnect and r
   });
 });
 
-// Clients are numbered in the order they are created. The connect and end options hold the error for each, if any.
-function stubPg({ connect = [], end = [] }) {
+const shouldFailToConnectWhenDateStyleFails = new Test(
+  'should fail to connect and end connected clients when setting the DateStyle fails',
+  (_t, done) => {
+    const stub = stubPg({ query: [null, new Error('set failed')] });
+    driver({ pg: stub }).connect((err) => {
+      eq(err?.message, 'set failed');
+      deq(stub.connected, [0, 1]);
+      deq(stub.ended, [0, 1]);
+      done();
+    });
+  }
+);
+
+const shouldNotMigrateWhenDateStyleFails = new Test(
+  'should not run migrations when setting the DateStyle fails',
+  (_t, done) => {
+    const stub = stubPg({ query: [null, null, new Error('set failed')] });
+    const migration = { level: 1, comment: 'never run', script: 'SELECT 1' };
+    marv.migrate([migration], driver({ pg: stub }), (err) => {
+      eq(err?.message, 'set failed');
+      deq(stub.queries, [
+        { id: 0, sql: 'SET datestyle = ISO' },
+        { id: 1, sql: 'SET datestyle = ISO' },
+        { id: 2, sql: 'SET datestyle = ISO' },
+      ]);
+      deq(stub.ended, [0, 1, 2]);
+      done();
+    });
+  }
+);
+
+// Clients are numbered in the order they are created. The connect, query and end options hold the error for each, if any.
+function stubPg({ connect = [], query = [], end = [] }) {
+  const connected = [];
+  const queries = [];
   const ended = [];
   let count = 0;
   class Client {
@@ -114,7 +147,13 @@ function stubPg({ connect = [], end = [] }) {
     connectionParameters = {};
 
     connect(cb) {
+      if (!connect[this.id]) connected.push(this.id);
       setImmediate(cb, connect[this.id]);
+    }
+
+    query(sql, cb) {
+      queries.push({ id: this.id, sql });
+      setImmediate(cb, query[this.id], { rows: [] });
     }
 
     end(cb) {
@@ -122,7 +161,7 @@ function stubPg({ connect = [], end = [] }) {
       setImmediate(cb, end[this.id]);
     }
   }
-  return { Client, ended };
+  return { Client, connected, queries, ended };
 }
 
 function load(t, location) {
@@ -136,4 +175,6 @@ module.exports = new Suite('Driver Tests')
   .add(shouldEnsureNamespaceColumn)
   .add(shouldEndConnectedClients)
   .add(shouldReportConnectError)
-  .add(shouldEndAllClients);
+  .add(shouldEndAllClients)
+  .add(shouldFailToConnectWhenDateStyleFails)
+  .add(shouldNotMigrateWhenDateStyleFails);

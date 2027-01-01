@@ -40,7 +40,8 @@ module.exports = (options) => {
         client.connect((err) => {
           if (err) return cb(err);
           connected.push(client);
-          cb();
+          // node-pg only parses ISO dates and timestamps, returning null for any other style
+          client.query('SET datestyle = ISO', guard(cb));
         });
       },
       (err) => {
