@@ -1,6 +1,7 @@
 const { Suite, Hook } = require('zunit');
 const complianceTestSuite = require('marv-compliance-tests');
 const driverTestSuite = require('./driver.suite');
+const dateStyleTestSuite = require('./datestyle.suite');
 const driver = require('..');
 
 const setup = new Hook('Setup', (hook) => {
@@ -9,7 +10,7 @@ const setup = new Hook('Setup', (hook) => {
     quiet: true,
     connection: {
       host: 'localhost',
-      port: 5435,
+      port: Number(process.env.PGPORT) || 5435,
       database: 'postgres',
       user: 'postgres',
       password: '',
@@ -66,4 +67,8 @@ const setup = new Hook('Setup', (hook) => {
   hook.suite.locals.set('migration', hook.suite.locals.get('migrations').simple);
 });
 
-module.exports = new Suite('All Tests').before(setup).add(complianceTestSuite).add(driverTestSuite);
+module.exports = new Suite('All Tests')
+  .before(setup)
+  .add(complianceTestSuite)
+  .add(driverTestSuite)
+  .add(dateStyleTestSuite);
